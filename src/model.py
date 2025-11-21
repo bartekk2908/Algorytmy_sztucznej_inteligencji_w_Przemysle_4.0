@@ -1,0 +1,114 @@
+from __future__ import annotations
+
+from typing import Dict
+
+import tensorflow as tf
+
+from .config import TrainingConfig
+
+
+def _conv_block(x: tf.Tensor, filters: int, kernel_size: int, dropout: float) -> tf.Tensor:
+    x = tf.keras.layers.Conv1D(
+        filters=filters,
+        kernel_size=kernel_size,
+        padding="same",
+        use_bias=False,
+    )(x)
+    x = tf.keras.layers.BatchNormalization()(x)
+    x = tf.keras.layers.Activation("gelu")(x)
+    x = tf.keras.layers.SpatialDropout1D(dropout)(x)
+    return x
+
+
+def _positional_encoding(num_positions: int, embed_dim: int) -> tf.Tensor:
+    positions = tf.range(start=0, limit=num_positions, delta=1)
+    pos_embed = tf.keras.layers.Embedding(input_dim=num_positions, output_dim=embed_dim)(
+        positions
+    )
+    pos_embed = tf.expand_dims(pos_embed, axis=0)
+    return pos_embed
+
+
+def _transformer_block(
+    x: tf.Tensor,
+    embed_dim: int,
+    num_heads: int,
+    ff_dim: int,
+    dropout: float,
+) -> tf.Tensor:
+    attention = tf.keras.layers.MultiHeadAttention(
+        num_heads=num_heads,
+        key_dim=embed_dim // num_heads,
+        dropout=dropout,
+    )(x, x)
+    x = tf.keras.layers.Add()([x, attention])
+    x = tf.keras.layers.LayerNormalization(epsilon=1e-6)(x)
+
+    ff = tf.keras.Sequential(
+        [
+            tf.keras.layers.Dense(ff_dim, activation="gelu"),
+            tf.keras.layers.Dropout(dropout),
+            tf.keras.layers.Dense(embed_dim),
+        ]
+    )
+    x = tf.keras.layers.Add()([x, ff(x)])
+    x = tf.keras.layers.LayerNormalization(epsilon=1e-6)(x)
+    return x
+
+
+def build_model(metadata: Dict, config: TrainingConfig) -> tf.keras.Model:
+    num_channels = metadata["num_channels"]
+    features_per_channel = metadata["features_per_channel"]
+    demo_dim = len(metadata["demographic_columns"])
+    num_classes = metadata["num_classes"]
+
+    eeg_input = tf.keras.Input(shape=(num_channels * features_per_channel,), name="eeg_input")
+    x = tf.keras.layers.Reshape((num_channels, features_per_channel))(eeg_input)
+
+    for kernel_size in config.conv_kernel_sizes:
+        x = _conv_block(x, config.conv_filters, kernel_size, config.conv_dropout)
+
+    pos_encoding = _positional_encoding(num_channels, config.conv_filters)
+    x = tf.keras.layers.Add()([x, pos_encoding])
+
+    for _ in range(config.transformer_blocks):
+        x = _transformer_block(
+            x,
+            embed_dim=config.conv_filters,
+            num_heads=config.transformer_heads,
+            ff_dim=config.transformer_ff_dim,
+            dropout=config.transformer_dropout,
+        )
+
+    eeg_repr = tf.keras.layers.GlobalAveragePooling1D(name="eeg_global_pool")(x)
+
+    demo_input = tf.keras.Input(shape=(demo_dim,), name="demo_input")
+    d = demo_input
+    for units in config.demo_hidden_units:
+        d = tf.keras.layers.Dense(units, activation="gelu")(d)
+        d = tf.keras.layers.BatchNormalization()(d)
+        d = tf.keras.layers.Dropout(config.demo_dropout)(d)
+
+    fused = tf.keras.layers.Concatenate(name="fusion_concat")([eeg_repr, d])
+    for units in config.fusion_units:
+        fused = tf.keras.layers.Dense(units, activation="gelu")(fused)
+        fused = tf.keras.layers.BatchNormalization()(fused)
+        fused = tf.keras.layers.Dropout(config.fusion_dropout)(fused)
+
+    outputs = tf.keras.layers.Dense(num_classes, activation="softmax", name="classifier")(fused)
+
+    model = tf.keras.Model(
+        inputs={"eeg_input": eeg_input, "demo_input": demo_input},
+        outputs=outputs,
+    )
+    model.compile(
+        optimizer=tf.keras.optimizers.Adam(learning_rate=config.learning_rate),
+        loss=tf.keras.losses.SparseCategoricalCrossentropy(),
+        metrics=[
+            tf.keras.metrics.SparseCategoricalAccuracy(name="accuracy"),
+            tf.keras.metrics.SparseTopKCategoricalAccuracy(k=3, name="top3_acc"),
+        ],
+    )
+    return model
+
+
