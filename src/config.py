@@ -27,7 +27,7 @@ class TrainingConfig:
 
     # Training settings
     batch_size: int = 32
-    epochs: int = 80
+    epochs: int = 100
     learning_rate: float = 3e-4
     early_stopping_patience: int = 12
     reduce_lr_patience: int = 6
@@ -51,5 +51,3 @@ class TrainingConfig:
         """Create directories used for storing training artifacts."""
         (self.artifacts_dir / "checkpoints").mkdir(parents=True, exist_ok=True)
         (self.artifacts_dir / "scalers").mkdir(parents=True, exist_ok=True)
-
-

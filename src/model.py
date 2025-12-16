@@ -56,7 +56,7 @@ def _transformer_block(
     return x
 
 
-def build_model(metadata: Dict, config: TrainingConfig) -> tf.keras.Model:
+def build_late_fusion_model(metadata: Dict, config: TrainingConfig) -> tf.keras.Model:
     num_channels = metadata["num_channels"]
     features_per_channel = metadata["features_per_channel"]
     demo_dim = len(metadata["demographic_columns"])
@@ -101,6 +101,59 @@ def build_model(metadata: Dict, config: TrainingConfig) -> tf.keras.Model:
         inputs={"eeg_input": eeg_input, "demo_input": demo_input},
         outputs=outputs,
     )
+    return model
+
+
+def build_early_fusion_model(metadata: Dict, config: TrainingConfig) -> tf.keras.Model:
+    num_channels = metadata["num_channels"]
+    features_per_channel = metadata["features_per_channel"]
+    demo_dim = len(metadata["demographic_columns"])
+    num_classes = metadata["num_classes"]
+
+    eeg_input = tf.keras.Input(shape=(num_channels * features_per_channel,), name="eeg_input")
+    x_eeg = tf.keras.layers.Reshape((num_channels, features_per_channel))(eeg_input)
+    
+    demo_input = tf.keras.Input(shape=(demo_dim,), name="demo_input")
+    d_proj = tf.keras.layers.Dense(features_per_channel, activation="linear", name="demo_projection")(demo_input)
+    d_proj = tf.keras.layers.Activation("gelu")(d_proj)
+    d_expanded = tf.keras.layers.Reshape((1, features_per_channel))(d_proj)
+
+    x_combined = tf.keras.layers.Concatenate(axis=1, name="early_fusion_concat")([x_eeg, d_expanded])
+    total_channels = num_channels + 1
+    x = x_combined
+    for kernel_size in config.conv_kernel_sizes:
+        x = _conv_block(x, config.conv_filters, kernel_size, config.conv_dropout)
+
+    pos_encoding = _positional_encoding(total_channels, config.conv_filters)
+    x = tf.keras.layers.Add()([x, pos_encoding])
+
+    for _ in range(config.transformer_blocks):
+        x = _transformer_block(x, config.conv_filters, config.transformer_heads, config.transformer_ff_dim, config.transformer_dropout)
+
+    x = tf.keras.layers.GlobalAveragePooling1D(name="global_pool")(x)
+    
+    for units in config.fusion_units:
+        x = tf.keras.layers.Dense(units, activation="gelu")(x)
+        x = tf.keras.layers.BatchNormalization()(x)
+        x = tf.keras.layers.Dropout(config.fusion_dropout)(x)
+
+    outputs = tf.keras.layers.Dense(num_classes, activation="softmax", name="classifier")(x)
+
+    model = tf.keras.Model(
+        inputs={"eeg_input": eeg_input, "demo_input": demo_input},
+        outputs=outputs,
+    )
+    return model
+
+
+def build_model(metadata: Dict, config: TrainingConfig, model_type: str) -> tf.keras.Model:
+    if model_type == "early_fusion":
+        model = build_early_fusion_model(metadata, config)
+    elif model_type == "late_fusion":
+        model = build_late_fusion_model(metadata, config)
+    else:
+        return None
+    
     model.compile(
         optimizer=tf.keras.optimizers.Adam(learning_rate=config.learning_rate),
         loss=tf.keras.losses.SparseCategoricalCrossentropy(),
@@ -110,5 +163,3 @@ def build_model(metadata: Dict, config: TrainingConfig) -> tf.keras.Model:
         ],
     )
     return model
-
-

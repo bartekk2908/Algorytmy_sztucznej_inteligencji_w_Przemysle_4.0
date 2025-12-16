@@ -17,7 +17,9 @@ from .config import TrainingConfig
 
 def _sanitize_dataframe(df: pd.DataFrame, config: TrainingConfig) -> pd.DataFrame:
     df = df.copy()
+
     df.replace({"NA": np.nan, "": np.nan}, inplace=True)
+
     for col in config.drop_columns:
         if col in df.columns:
             df.drop(columns=col, inplace=True)
@@ -84,7 +86,7 @@ def _train_val_test_split(
     num_samples: int,
     labels: np.ndarray,
     config: TrainingConfig,
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+) -> Tuple[Tuple[np.ndarray, np.ndarray, np.ndarray], Tuple[np.ndarray, np.ndarray, np.ndarray]]:
     indices = np.arange(num_samples)
     val_test_size = config.val_size + config.test_size
     train_idx, temp_idx, y_train, y_temp = train_test_split(

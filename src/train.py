@@ -17,7 +17,7 @@ def train(config: TrainingConfig | None = None) -> None:
     datasets, metadata, class_weights = prepare_datasets(config)
     tf_datasets = build_tf_datasets(datasets, config)
 
-    model = build_model(metadata, config)
+    model = build_model(metadata, config, model_type = "early_fusion") # "late_fusion", "early_fusion"
 
     checkpoint_path = config.artifacts_dir / "checkpoints" / "best.keras"
     callbacks = [
@@ -65,5 +65,3 @@ def train(config: TrainingConfig | None = None) -> None:
 
 if __name__ == "__main__":
     train()
-
-

@@ -1,4 +1,5 @@
 .venv/
+venv/
 __pycache__/
 .pycache/
 .DS_Store
@@ -8,6 +9,8 @@ artifacts/
 data/raw/*.zip
 data/processed/
 
+home/
+
 .idea/
 .vscode/
 
@@ -15,4 +18,3 @@ data/processed/
 *.ckpt*
 
 Algorytmy_sztucznej_inteligencji_w_Przemyśle_4_0.pdf
-
