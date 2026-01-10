@@ -26,26 +26,26 @@ class TrainingConfig:
     random_state: int = 42
 
     # Training settings
-    batch_size: int = 32
-    epochs: int = 100
-    learning_rate: float = 3e-4
-    early_stopping_patience: int = 12
-    reduce_lr_patience: int = 6
+    batch_size: int = 16
+    epochs: int = 1000
+    learning_rate: float = 1e-4
+    early_stopping_patience: int = 1000
+    reduce_lr_patience: int = 10
     reduce_lr_factor: float = 0.5
     class_weighting: bool = True
 
     # Architecture hyperparameters
     conv_filters: int = 128
-    conv_kernel_sizes: List[int] = field(default_factory=lambda: [5, 3])
+    conv_kernel_sizes: List[int] = field(default_factory=lambda: [3, 5, 7])
     conv_dropout: float = 0.2
-    transformer_blocks: int = 3
-    transformer_heads: int = 4
-    transformer_ff_dim: int = 256
-    transformer_dropout: float = 0.2
-    demo_hidden_units: List[int] = field(default_factory=lambda: [64, 32])
-    demo_dropout: float = 0.3
-    fusion_units: List[int] = field(default_factory=lambda: [256, 128])
-    fusion_dropout: float = 0.4
+    transformer_blocks: int = 4
+    transformer_heads: int = 8
+    transformer_ff_dim: int = 512
+    transformer_dropout: float = 0.3
+    demo_hidden_units: List[int] = field(default_factory=lambda: [32, 16])
+    demo_dropout: float = 0.2
+    fusion_units: List[int] = field(default_factory=lambda: [128, 64])
+    fusion_dropout: float = 0.3
 
     def ensure_artifact_dirs(self) -> None:
         """Create directories used for storing training artifacts."""
