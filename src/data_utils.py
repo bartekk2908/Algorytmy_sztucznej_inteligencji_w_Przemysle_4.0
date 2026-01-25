@@ -163,26 +163,34 @@ def prepare_datasets(config: TrainingConfig):
         len(encoded_labels), encoded_labels, config
     )
 
+    # Calculate signal median (mean across features per channel)
+    num_channels = len(ordered_channels)
+    features_per_channel = len(ordered_eeg_cols) // num_channels
+    
+    eeg_reshaped = eeg_scaled.reshape(-1, num_channels, features_per_channel)
+    signal_median = np.median(eeg_reshaped, axis=2).astype(np.float32)  # Shape: (n_samples, num_channels)
+
     datasets = {
         "train": {
             "eeg": eeg_scaled[train_idx],
             "demo": demo_scaled[train_idx],
+            "signal_median": signal_median[train_idx],
             "labels": y_train,
         },
         "val": {
             "eeg": eeg_scaled[val_idx],
             "demo": demo_scaled[val_idx],
+            "signal_median": signal_median[val_idx],
             "labels": y_val,
         },
         "test": {
             "eeg": eeg_scaled[test_idx],
             "demo": demo_scaled[test_idx],
+            "signal_median": signal_median[test_idx],
             "labels": y_test,
         },
     }
 
-    num_channels = len(ordered_channels)
-    features_per_channel = len(ordered_eeg_cols) // num_channels
     metadata = {
         "label_mapping": {int(k): str(v) for k, v in enumerate(label_encoder.classes_)},
         "num_classes": len(label_encoder.classes_),
@@ -212,20 +220,28 @@ def prepare_datasets(config: TrainingConfig):
     return datasets, metadata, class_weights
 
 
-def build_tf_datasets(datasets: Dict[str, Dict[str, np.ndarray]], config: TrainingConfig):
+def build_tf_datasets(datasets: Dict[str, Dict[str, np.ndarray]], config: TrainingConfig, model_type: str = "late_fusion"):
     """Convert numpy arrays into tf.data.Dataset objects lazily to defer TF import."""
     import tensorflow as tf  # local import to avoid dependency during data inspection
 
     tf_datasets = {}
     for split, arrays in datasets.items():
+        if model_type == "simple_mlp":
+            # Simple MLP only needs demo and signal_median
+            inputs_dict = {
+                "demo_input": arrays["demo"],
+                "signal_median_input": arrays["signal_median"],
+            }
+        else:
+            # Late fusion and early fusion need all inputs
+            inputs_dict = {
+                "eeg_input": arrays["eeg"],
+                "demo_input": arrays["demo"],
+                "signal_median_input": arrays["signal_median"],
+            }
+        
         ds = tf.data.Dataset.from_tensor_slices(
-            (
-                {
-                    "eeg_input": arrays["eeg"],
-                    "demo_input": arrays["demo"],
-                },
-                arrays["labels"],
-            )
+            (inputs_dict, arrays["labels"])
         )
         drop_remainder = split == "train"
         if split == "train":

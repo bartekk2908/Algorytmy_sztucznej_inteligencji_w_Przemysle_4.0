@@ -146,11 +146,47 @@ def build_early_fusion_model(metadata: Dict, config: TrainingConfig) -> tf.keras
     return model
 
 
+def build_simple_mlp_model(metadata: Dict, config: TrainingConfig) -> tf.keras.Model:
+    """Simple MLP model using signal median and demographic data."""
+    demo_dim = len(metadata["demographic_columns"])
+    num_classes = metadata["num_classes"]
+    num_channels = metadata["num_channels"]
+    
+    # Only use signal_median and demo inputs
+    demo_input = tf.keras.Input(shape=(demo_dim,), name="demo_input")
+    signal_median_input = tf.keras.Input(shape=(num_channels,), name="signal_median_input")
+    
+    # Concatenate median signal and demographic data
+    combined = tf.keras.layers.Concatenate(name="mlp_concat")([signal_median_input, demo_input])
+    
+    # MLP layers with sensible sizes
+    x = tf.keras.layers.Dense(64, activation="gelu")(combined)
+    x = tf.keras.layers.BatchNormalization()(x)
+    x = tf.keras.layers.Dropout(0.3)(x)
+    
+    x = tf.keras.layers.Dense(32, activation="gelu")(x)
+    x = tf.keras.layers.BatchNormalization()(x)
+    x = tf.keras.layers.Dropout(0.2)(x)
+    
+    x = tf.keras.layers.Dense(16, activation="gelu")(x)
+    x = tf.keras.layers.Dropout(0.1)(x)
+    
+    outputs = tf.keras.layers.Dense(num_classes, activation="softmax", name="classifier")(x)
+    
+    model = tf.keras.Model(
+        inputs={"demo_input": demo_input, "signal_median_input": signal_median_input},
+        outputs=outputs,
+    )
+    return model
+
+
 def build_model(metadata: Dict, config: TrainingConfig, model_type: str) -> tf.keras.Model:
     if model_type == "early_fusion":
         model = build_early_fusion_model(metadata, config)
     elif model_type == "late_fusion":
         model = build_late_fusion_model(metadata, config)
+    elif model_type == "simple_mlp":
+        model = build_simple_mlp_model(metadata, config)
     else:
         return None
     
